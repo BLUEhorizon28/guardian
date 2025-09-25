@@ -1,0 +1,44 @@
+# General Simulation Settings
+simulation:
+  host: "localhost"
+  port: 2000
+  timeout: 10.0
+  window_width: 1280
+  window_height: 720
+
+# Ego Vehicle Settings
+vehicle:
+  blueprint: "vehicle.tesla.model3"
+  role_name: "hero"
+
+# Sensor Settings
+camera:
+  image_size_x: 1280
+  image_size_y: 720
+  fov: 110
+  transform:
+    location: { x: 1.5, y: 0.0, z: 2.4 }
+    rotation: { pitch: 0.0, yaw: 0.0, roll: 0.0 }
+
+semantic_lidar:
+  range: 50.0 # meters
+  channels: 64
+  points_per_second: 224000 # 64 channels * 3500 points/channel
+  rotation_frequency: 20 # Hz
+  upper_fov: 10.0
+  lower_fov: -30.0
+  transform:
+    location: { x: 0.0, y: 0.0, z: 2.4 }
+
+# Planning Module Settings
+planner:
+  activation_ttc: 2.5 # Time-to-Collision threshold in seconds to trigger braking
+  stopped_speed_threshold: 0.1 # km/h
+  cooldown_period: 3.0 # seconds
+
+# Control Module Settings
+pid_controller:
+  kp: 0.5   # Proportional gain
+  ki: 0.1   # Integral gain
+  kd: 0.2   # Derivative gain
+  target_speed: 0.0 # Target speed for emergency stop

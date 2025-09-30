@@ -1,61 +1,123 @@
 import time
+import math
+import carla
 
 
-class PlanningModule:
+class ThreatAssessor:
+    """Calculates a threat score for each detected object."""
+
+    def __init__(self, config, ego_vehicle):
+        self.config = config['planner']
+        self.weights = self.config['threat_weights']
+        self.ego_vehicle = ego_vehicle
+
+    def calculate_threat(self, objects, ego_speed_kmh):
+        """
+        Assesses all objects and returns the one with the highest threat score.
+        """
+        highest_threat = {"score": 0.0, "object": None, "reason": "N/A"}
+        ego_velocity = self.ego_vehicle.get_velocity()
+        ego_speed_mps = ego_velocity.length()
+
+        for obj in objects:
+            # Basic filter: only consider objects somewhat in front
+            ego_fwd = self.ego_vehicle.get_transform().get_forward_vector()
+            obj_vec = obj['location']
+            if ego_fwd.dot(obj_vec) < 0:  # Object is behind
+                continue
+
+            score = 0.0
+            reasons = []
+
+            # 1. Proximity Score
+            proximity_score = max(0, 1 - (obj['distance'] / self.config['safe_distance']))
+            if proximity_score > 0:
+                score += proximity_score * self.weights['proximity']
+                reasons.append(f"Prox({proximity_score:.2f})")
+
+            # 2. TTC (Time to Collision) Score
+            if ego_speed_kmh > self.config['min_ttc_calc_speed']:
+                relative_velocity = ego_velocity - obj['velocity']
+                closing_speed = relative_velocity.dot(obj['location'].make_unit_vector())
+                if closing_speed > 0.1:
+                    ttc = obj['distance'] / closing_speed
+                    if ttc < 5.0:  # Only consider TTC under 5s
+                        ttc_score = max(0, 1 - (ttc / 5.0))
+                        score += ttc_score * self.weights['ttc']
+                        reasons.append(f"TTC({ttc:.2f}s)")
+
+            # 3. Red Light Anomaly Score
+            if obj['is_red_light_running']:
+                score += self.weights['red_light']
+                reasons.append("RedLight")
+
+            if score > highest_threat['score']:
+                highest_threat = {
+                    "score": score,
+                    "object": obj,
+                    "reason": ", ".join(reasons)
+                }
+
+        return highest_threat
+
+
+class ActionPlanner:
+    """
+    A state machine that decides the vehicle's actions based on threat level.
+    """
+
     def __init__(self, config):
-        self.config = config
-        self.state = "IDLE"  # States: IDLE, BRAKING, COOLDOWN
+        self.config = config['planner']
+        self.state = "DRIVING"  # DRIVING, MONITORING, SLOWING_DOWN, BRAKING, STOPPED
         self.cooldown_end_time = 0
-        self.last_ttc = float('inf')
+        self.current_threat = None
 
-    def plan(self, detected_objects, ego_speed):
+    def plan(self, threat, ego_speed_kmh):
         """
-        Plans the vehicle's behavior based on perceived objects.
-        Returns a tuple: (behavior_command, target_speed).
+        Determines the appropriate action and target speed.
+        Returns: (action, target_speed)
         """
+        self.current_threat = threat
         current_time = time.time()
 
-        # Calculate the minimum TTC to any object directly in front
-        min_ttc = float('inf')
-        closest_object = None
-        for obj in detected_objects:
-            # Simple check for "in front"
-            if abs(obj["location"].y) < 2.0:  # Object is within 2m laterally
-                # Simplified TTC: distance / ego_speed (assumes object is stationary)
-                # A real system would use relative velocity.
-                speed_mps = ego_speed / 3.6
-                if speed_mps > 0.5:
-                    ttc = obj["distance"] / speed_mps
-                    if ttc < min_ttc:
-                        min_ttc = ttc
-                        closest_object = obj
-
-        self.last_ttc = min_ttc
-
-        # --- State Machine ---
-        if self.state == "IDLE":
-            if min_ttc < self.config['activation_ttc']:
-                print(f"PLANNER: TTC alert! TTC is {min_ttc:.2f}s. Engaging emergency brake.")
+        # --- State Transitions ---
+        if self.state in ["DRIVING", "MONITORING", "SLOWING_DOWN"]:
+            if threat['score'] >= self.config['brake_threat_threshold']:
                 self.state = "BRAKING"
-                return "EMERGENCY_STOP", 0.0
+            elif threat['score'] >= self.config['slow_down_threat_threshold']:
+                self.state = "SLOWING_DOWN"
+            elif threat['score'] >= self.config['monitor_threat_threshold']:
+                self.state = "MONITORING"
+            else:
+                self.state = "DRIVING"
 
         elif self.state == "BRAKING":
-            if ego_speed < self.config['stopped_speed_threshold']:
-                print("PLANNER: Vehicle stopped. Entering cooldown.")
-                self.state = "COOLDOWN"
+            if ego_speed_kmh < self.config['stopped_speed_threshold']:
+                self.state = "STOPPED"
                 self.cooldown_end_time = current_time + self.config['cooldown_period']
-            else:
-                return "EMERGENCY_STOP", 0.0
 
-        elif self.state == "COOLDOWN":
+        elif self.state == "STOPPED":
             if current_time > self.cooldown_end_time:
-                print("PLANNER: Cooldown finished. Returning to IDLE.")
-                self.state = "IDLE"
+                self.state = "DRIVING"
 
-        return "LANE_KEEP", None  # Default behavior
+        # --- Action Execution ---
+        if self.state == "DRIVING":
+            return "AUTOPILOT", None  # Let autopilot handle it
+        elif self.state == "MONITORING":
+            return "AUTOPILOT", None  # Autopilot still in control, but system is aware
+        elif self.state == "SLOWING_DOWN":
+            # Target a speed reduction
+            return "CONTROLLED_DECEL", ego_speed_kmh * 0.7
+        elif self.state in ["BRAKING", "STOPPED"]:
+            return "EMERGENCY_BRAKE", 0.0
 
-    def get_state(self):
-        return self.state
+        return "AUTOPILOT", None  # Default fallback
 
     def get_debug_data(self):
-        return {"TTC": self.last_ttc}
+        return {
+            "State": self.state,
+            "Threat Score": self.current_threat['score'] if self.current_threat else 0.0,
+            "Threat ID": self.current_threat['object']['id'] if self.current_threat and self.current_threat[
+                'object'] else "N/A",
+            "Reason": self.current_threat['reason'] if self.current_threat else "N/A"
+        }

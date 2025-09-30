@@ -3,66 +3,100 @@ import math
 
 
 class Dashboard:
+    """
+    Renders the simulation view and system status dashboard.
+    """
+
     def __init__(self, width, height):
         self.width = width
         self.height = height
         self.screen = pygame.display.set_mode((width, height))
-        pygame.display.set_caption("Project Guardian 2.0 Dashboard")
-        self.font = pygame.font.Font(None, 32)
+        pygame.display.set_caption("Project Guardian 3.0 Dashboard")
+        pygame.font.init()
+        self.font = pygame.font.Font(None, 30)
         self.small_font = pygame.font.Font(None, 24)
+        self.colors = {
+            "white": (255, 255, 255),
+            "green": (0, 255, 0),
+            "yellow": (255, 255, 0),
+            "orange": (255, 165, 0),
+            "red": (255, 0, 0),
+            "blue": (0, 100, 255),
+            "bg": (0, 0, 0, 180)  # Black with transparency
+        }
 
     def handle_events(self):
+        """Handles Pygame events like closing the window."""
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 return True
         return False
 
-    def render(self, camera_surface, control_status, planner_state, debug_data, detected_objects):
+    def render(self, camera_surface, planner_data, detected_objects):
+        """Draws all elements to the screen."""
         if camera_surface:
             self.screen.blit(camera_surface, (0, 0))
 
-        self._draw_detected_objects(detected_objects)
-        self._draw_hud(control_status, planner_state, debug_data)
+        self._draw_hud(planner_data)
+        self._draw_detected_objects(detected_objects, planner_data)
 
         pygame.display.flip()
 
-    def _draw_hud(self, control_status, planner_state, debug_data):
-        # Info Box Background
-        box_rect = pygame.Rect(10, 10, 300, 100)
-        pygame.draw.rect(self.screen, (0, 0, 0, 150), box_rect)
-
-        # Control Status
-        color = (0, 255, 0) if control_status == "Autopilot" else (255, 165, 0)
-        text = self.font.render(f"Control: {control_status}", True, color)
-        self.screen.blit(text, (20, 20))
+    def _draw_hud(self, data):
+        """Draws the main Head-Up Display."""
+        box_rect = pygame.Rect(10, 10, 340, 130)
+        pygame.draw.rect(self.screen, self.colors['bg'], box_rect, border_radius=10)
 
         # Planner State
-        text = self.font.render(f"Planner State: {planner_state}", True, (255, 255, 255))
-        self.screen.blit(text, (20, 50))
+        state = data.get("State", "N/A")
+        state_color = self.colors['green']
+        if state == "MONITORING": state_color = self.colors['yellow']
+        if state == "SLOWING_DOWN": state_color = self.colors['orange']
+        if state in ["BRAKING", "STOPPED"]: state_color = self.colors['red']
+        self._render_text(f"System State: {state}", (25, 25), state_color)
 
-        # TTC Debug
-        ttc = debug_data.get("TTC", float('inf'))
-        ttc_text = f"Min TTC: {ttc:.2f}s" if ttc != float('inf') else "Min TTC: N/A"
-        color = (255, 0, 0) if ttc < 3.0 else (255, 255, 255)
-        text = self.font.render(ttc_text, True, color)
-        self.screen.blit(text, (20, 80))
+        # Threat Score
+        score = data.get("Threat Score", 0.0)
+        score_color = self.colors['white']
+        if score > 0.5: score_color = self.colors['orange']
+        if score > 0.75: score_color = self.colors['red']
+        self._render_text(f"Max Threat Score: {score:.2f}", (25, 55), score_color)
 
-    def _draw_detected_objects(self, objects):
-        # Project 3D points to 2D screen space (simplified)
+        # Threat Info
+        threat_id = data.get("Threat ID", "N/A")
+        self._render_text(f"Threat Actor ID: {threat_id}", (25, 85), self.colors['white'])
+
+        reason = data.get("Reason", "N/A")
+        self._render_text(f"Reason: {reason}", (25, 115), self.colors['white'], font=self.small_font)
+
+    def _draw_detected_objects(self, objects, planner_data):
+        """Draws indicators for detected objects on the screen."""
+        threat_id = planner_data.get("Threat ID")
         for obj in objects:
-            # This is a very rough projection and doesn't account for camera intrinsics.
-            # It's for visualization purposes only.
+            # Simplified 3D to 2D projection
             x, y = obj['location'].x, obj['location'].y
-
-            # Simple perspective scaling
             if x < 1.0: continue  # Avoid drawing objects behind us
-            scale = 1500 / x
 
+            # Basic perspective scaling
+            scale = 1800 / x
             screen_x = self.width / 2 + y * scale
-            screen_y = self.height / 2 + 100  # Offset to appear lower on screen
+            screen_y = self.height / 1.5 - (100 / x)  # Appears to get lower as it's further
 
-            color = (255, 0, 0) if obj['tag'] == 'Pedestrian' else (0, 0, 255)
-            pygame.draw.circle(self.screen, color, (int(screen_x), int(screen_y)), 10)
+            is_threat = obj['id'] == threat_id
 
-            dist_text = self.small_font.render(f"{obj['distance']:.1f}m", True, (255, 255, 255))
-            self.screen.blit(dist_text, (int(screen_x) + 15, int(screen_y)))
+            # Bounding box
+            box_size = max(15, 600 / x)
+            rect = pygame.Rect(screen_x - box_size / 2, screen_y - box_size / 2, box_size, box_size)
+
+            color = self.colors['red'] if is_threat else self.colors['blue']
+            pygame.draw.rect(self.screen, color, rect, 2, border_radius=3)
+
+            # Info text
+            info_text = f"ID:{obj['id']} | {obj['distance']:.1f}m | {obj['speed_kmh']:.0f}km/h"
+            self._render_text(info_text, (rect.left, rect.top - 20), self.colors['white'], font=self.small_font)
+
+    def _render_text(self, text, pos, color, font=None):
+        if font is None:
+            font = self.font
+        text_surface = font.render(text, True, color)
+        self.screen.blit(text_surface, pos)

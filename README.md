@@ -1,50 +1,55 @@
-# Project Guardian 2.0: Advanced Proactive Safety System
+Project Guardian 3.0: Proactive Safety System for Autonomous Driving
+Project Guardian 3.0 is a complete overhaul of the original system, architected for real-world readiness. It moves beyond simple reactive behaviors to a sophisticated, multi-stage pipeline that can perceive, plan, and act with greater intelligence and precision. This version serves as a robust framework for developing and testing advanced driver-assistance systems (ADAS) and autonomous driving strategies.
 
-This is an upgraded version of Project Guardian, designed with a more robust and modular architecture that mirrors real-world autonomous systems. It serves as a practical step towards a full ROS-based implementation.
+Core Architectural Pillars
+Modular Perceive -> Plan -> Act Pipeline: The main loop is structured around the classic robotics model, ensuring a clear and scalable flow of data and commands.
 
-## Key Architectural Improvements
+Stateful Perception: The system no longer just detects objects; it tracks them over time, allowing for velocity estimation and a more dynamic understanding of the environment.
 
--   **Modular Design**: Code is logically separated into `perception`, `planning`, and `control` modules.
--   **Configuration Driven**: All system parameters are managed via `config/config.yaml`.
--   **Advanced Perception**: Uses a Semantic LiDAR sensor to simulate the output of a 3D object detection model, providing a list of nearby vehicles and pedestrians.
--   **Proactive Planning**: The planner uses a **Time-to-Collision (TTC)** metric to assess risk and trigger actions *before* a dangerous situation becomes critical.
--   **Smooth Control**: A **PID controller** is used for emergency braking, resulting in a smoother, more controlled stop.
+Advanced Threat Assessment: A dedicated ThreatAssessor module calculates a nuanced threat score for each object based on multiple factors, including Time-to-Collision (TTC), proximity, relative velocity, and behavioral anomalies (e.g., running a red light).
 
-## How to Run
+State-Machine Action Planner: The ActionPlanner uses a robust state machine (DRIVING, MONITORING, BRAKING, etc.) to select from a range of actions, moving beyond a simple "brake-only" response.
 
-### 1. Prerequisites
+Dual PID Control: The VehicleController now uses separate, fine-tuned PID controllers for longitudinal (throttle/brake) and lateral (steering) control, enabling smoother, more precise vehicle maneuvers.
 
--   You have a working CARLA server (0.9.13+).
--   You have Python 3.8+ installed.
+Configuration-Driven Design: All key parameters, from sensor settings to threat assessment weights and PID gains, are managed in a single, comprehensive config.yaml file.
 
-### 2. Installation
+How to Run
+1. Prerequisites
+A working CARLA server (0.9.13 or newer is recommended).
 
-1.  Create the directory structure as outlined in the documentation.
-2.  Place each code file in its respective location.
-3.  Install the required Python packages from the `requirements.txt` file.
+Python 3.8+.
 
-    ```bash
-    pip install -r requirements.txt
-    ```
+2. Installation
+Clone or download the project and arrange the files according to the documented structure.
 
-### 3. Execution
+Install the required Python packages:
 
-The project requires two separate terminals to run concurrently.
+pip install -r requirements.txt
 
-* **Terminal 1: Run the Main Simulation**
+3. Execution
+The project requires two terminals to be run concurrently for interactive testing.
 
-    This terminal runs the ego vehicle, its sensors, the safety system pipeline, and the visual dashboard.
+Terminal 1: Run the Main Guardian System
+This terminal runs the ego vehicle, its sensors, the safety system pipeline, and the visual dashboard.
 
-    ```bash
-    python main.py
-    ```
+python main.py
 
-    A Pygame window will appear, showing the vehicle's view and the system's status, including detected objects and the current TTC.
+A Pygame window will appear, showing the vehicle's camera view and an enhanced dashboard displaying the system's state, threat scores, and information about tracked objects.
 
-* **Terminal 2: Run the Scenario Runner**
+Terminal 2: Run the Scenario Runner
+Use this terminal to trigger dangerous events and test the system's response in real-time.
 
-    The original `scenario_runner.py` is compatible with this version. Use it to trigger dangerous events to test the system's response.
+python scenario_runner.py
 
-    ```bash
-    python scenario_runner.py
-    ```
+You will be presented with a menu of challenging scenarios to choose from, including:
+
+Jaywalking Pedestrians
+
+Sudden Braking Vehicles
+
+Aggressive Lane Cut-ins
+
+Red Light Violations
+
+This updated framework provides a powerful platform for experimenting with and developing the next generation of vehicle safety systems.
